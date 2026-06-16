@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0a0a0a">
+<title>NEGA / POSI — フィルムビューア</title>
+<style>
+  :root{
+    --bg:#0a0a0b;
+    --panel:#141416;
+    --line:#26262a;
+    --ink:#e8e6df;
+    --dim:#8a877f;
+    --amber:#d98a3d;
+    --amber-dim:#7a5128;
+    --cyan:#4fb6c4;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+    font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+    overscroll-behavior:none;}
+  body{display:flex;flex-direction:column;height:100dvh;}
+
+  /* ---- viewer ---- */
+  #stage{position:relative;flex:1;min-height:0;overflow:hidden;
+    background:#000;display:flex;align-items:center;justify-content:center;}
+  #view{max-width:100%;max-height:100%;display:block;}
+  video{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;}
+
+  /* eyedropper crosshair */
+  #pick{position:absolute;inset:0;display:none;cursor:crosshair;z-index:5;}
+  #pick.on{display:block;}
+  #reticle{position:absolute;width:46px;height:46px;border:1px solid var(--cyan);
+    border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;
+    box-shadow:0 0 0 1px #000 inset;display:none;}
+  #reticle::after{content:"";position:absolute;inset:21px;border:1px solid var(--cyan);}
+
+  /* top status bar */
+  #bar{position:absolute;top:0;left:0;right:0;z-index:6;
+    display:flex;align-items:center;gap:10px;padding:10px 12px;
+    background:linear-gradient(#000a,transparent);font-size:11px;letter-spacing:.08em;}
+  #bar .dot{width:7px;height:7px;border-radius:50%;background:var(--amber);
+    box-shadow:0 0 8px var(--amber);}
+  #bar .sp{flex:1;}
+  #bar .stk{color:var(--dim);}
+
+  .hint{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);
+    z-index:6;font-size:11px;color:var(--cyan);background:#000a;
+    padding:6px 12px;border:1px solid var(--line);border-radius:2px;
+    letter-spacing:.06em;display:none;}
+  .hint.on{display:block;}
+
+  /* ---- controls ---- */
+  #panel{background:var(--panel);border-top:1px solid var(--line);
+    padding:12px 14px 18px;}
+
+  #tabs{display:flex;gap:0;margin-bottom:14px;border:1px solid var(--line);}
+  #tabs button{flex:1;background:transparent;color:var(--dim);border:none;
+    padding:9px 0;font:inherit;font-size:11px;letter-spacing:.1em;
+    border-right:1px solid var(--line);}
+  #tabs button:last-child{border-right:none;}
+  #tabs button.act{background:var(--amber-dim);color:var(--ink);}
+
+  .grp{display:none;}
+  .grp.on{display:block;}
+
+  .row{display:flex;align-items:center;gap:12px;margin:13px 0;}
+  .row label{width:104px;font-size:11px;letter-spacing:.05em;color:var(--dim);
+    flex:none;}
+  .row .val{width:42px;text-align:right;font-size:11px;color:var(--ink);
+    font-variant-numeric:tabular-nums;flex:none;}
+  input[type=range]{flex:1;-webkit-appearance:none;height:2px;background:var(--line);
+    border-radius:2px;}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;
+    height:18px;border-radius:50%;background:var(--ink);border:3px solid var(--bg);
+    box-shadow:0 0 0 1px var(--line);}
+  input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;
+    background:var(--ink);border:3px solid var(--bg);}
+
+  .btnrow{display:flex;gap:8px;margin-top:6px;}
+  .btn{flex:1;background:transparent;color:var(--ink);border:1px solid var(--line);
+    padding:11px 0;font:inherit;font-size:11px;letter-spacing:.08em;border-radius:2px;}
+  .btn:active{background:var(--line);}
+  .btn.pri{background:var(--amber-dim);border-color:var(--amber);}
+  .btn.on{background:var(--cyan);color:#000;border-color:var(--cyan);}
+
+  #base{width:24px;height:24px;border:1px solid var(--line);border-radius:2px;
+    flex:none;background:#7a4a28;}
+
+  .note{font-size:10px;color:var(--dim);line-height:1.6;margin:10px 0 0;
+    letter-spacing:.03em;}
+
+  #start{position:absolute;inset:0;z-index:20;background:var(--bg);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:22px;padding:30px;text-align:center;}
+  #start h1{font-size:15px;letter-spacing:.34em;margin:0;font-weight:500;}
+  #start h1 b{color:var(--amber);font-weight:500;}
+  #start p{font-size:11px;color:var(--dim);line-height:1.8;margin:0;max-width:300px;
+    letter-spacing:.04em;}
+  #go{background:var(--amber-dim);border:1px solid var(--amber);color:var(--ink);
+    padding:14px 40px;font:inherit;font-size:12px;letter-spacing:.18em;border-radius:2px;}
+  .frame{position:absolute;border:1px solid var(--amber-dim);opacity:.5;}
+  #start .frame{width:74px;height:74px;}
+  .fr1{top:30px;left:30px;border-right:none;border-bottom:none;}
+  .fr2{top:30px;right:30px;border-left:none;border-bottom:none;}
+  .fr3{bottom:30px;left:30px;border-right:none;border-top:none;}
+  .fr4{bottom:30px;right:30px;border-left:none;border-top:none;}
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <video id="vid" playsinline muted autoplay></video>
+  <canvas id="view"></canvas>
+  <div id="pick"><div id="reticle"></div></div>
+
+  <div id="bar">
+    <span class="dot" id="dot"></span>
+    <span id="mode">POSI</span>
+    <span class="sp"></span>
+    <span class="stk" id="stklabel">C-41 / AUTO</span>
+  </div>
+  <div class="hint" id="hint">画面のフィルム素地（コマ間）をタップ</div>
+
+  <div id="start">
+    <div class="frame fr1"></div><div class="frame fr2"></div>
+    <div class="frame fr3"></div><div class="frame fr4"></div>
+    <h1>NEGA<b>·</b>POSI</h1>
+    <p>カラーネガ（C-41）をスマホのカメラにかざすと、ポジとして見えます。明るい光源の上にネガを置くと一番きれいに出ます。</p>
+    <button id="go">カメラを起動</button>
+  </div>
+</div>
+
+<div id="panel">
+  <div id="tabs">
+    <button class="act" data-g="g-base">素地補正</button>
+    <button data-g="g-tone">トーン</button>
+    <button data-g="g-out">出力</button>
+  </div>
+
+  <!-- BASE / orange mask -->
+  <div class="grp on" id="g-base">
+    <div class="row">
+      <label>素地サンプル</label>
+      <div id="base"></div>
+      <button class="btn" id="pickbtn" style="flex:none;width:auto;padding:9px 16px;">スポイト</button>
+      <button class="btn" id="autobtn" style="flex:none;width:auto;padding:9px 16px;">自動</button>
+    </div>
+    <div class="row">
+      <label>オレンジ補正</label>
+      <input type="range" id="mask" min="0" max="100" value="100">
+      <span class="val" id="mask_v">100</span>
+    </div>
+    <div class="row">
+      <label>R ゲイン</label>
+      <input type="range" id="gr" min="50" max="300" value="100">
+      <span class="val" id="gr_v">1.00</span>
+    </div>
+    <div class="row">
+      <label>G ゲイン</label>
+      <input type="range" id="gg" min="50" max="300" value="100">
+      <span class="val" id="gg_v">1.00</span>
+    </div>
+    <div class="row">
+      <label>B ゲイン</label>
+      <input type="range" id="gb" min="50" max="300" value="100">
+      <span class="val" id="gb_v">1.00</span>
+    </div>
+    <p class="note">「スポイト」を押してフィルムのオレンジ素地（コマの隙間や縁）をタップすると、各チャンネルが正規化されてニュートラルな反転になります。うまく出ないときは自動で初期化。</p>
+  </div>
+
+  <!-- TONE -->
+  <div class="grp" id="g-tone">
+    <div class="row">
+      <label>露出</label>
+      <input type="range" id="exp" min="-100" max="100" value="0">
+      <span class="val" id="exp_v">0</span>
+    </div>
+    <div class="row">
+      <label>コントラスト</label>
+      <input type="range" id="con" min="-60" max="120" value="20">
+      <span class="val" id="con_v">20</span>
+    </div>
+    <div class="row">
+      <label>色温度</label>
+      <input type="range" id="temp" min="-100" max="100" value="0">
+      <span class="val" id="temp_v">0</span>
+    </div>
+    <div class="row">
+      <label>彩度</label>
+      <input type="range" id="sat" min="0" max="200" value="105">
+      <span class="val" id="sat_v">1.05</span>
+    </div>
+    <div class="row">
+      <label>黒レベル</label>
+      <input type="range" id="blk" min="0" max="40" value="4">
+      <span class="val" id="blk_v">4</span>
+    </div>
+    <div class="btnrow" style="margin-top:14px;">
+      <button class="btn" id="reset">トーン初期化</button>
+    </div>
+  </div>
+
+  <!-- OUTPUT -->
+  <div class="grp" id="g-out">
+    <div class="btnrow">
+      <button class="btn" id="invtog">反転 ON</button>
+      <button class="btn" id="flip">前/背面カメラ</button>
+    </div>
+    <div class="btnrow" style="margin-top:8px;">
+      <button class="btn" id="freeze">フリーズ</button>
+      <button class="btn pri" id="save">PNG保存</button>
+    </div>
+    <p class="note" id="outinfo">反転ONでネガ→ポジ表示。フリーズで1コマ静止、もう一度押すと再開。保存は現在の見えそのままを書き出します。</p>
+  </div>
+</div>
+
+<script>
+const vid=document.getElementById('vid');
+const view=document.getElementById('view');
+const ctx=view.getContext('2d',{willReadFrequently:true});
+const stage=document.getElementById('stage');
+
+// hidden capture canvas (source frame)
+const cap=document.createElement('canvas');
+const cctx=cap.getContext('2d',{willReadFrequently:true});
+
+let stream=null, facing='environment', running=false, frozen=false;
+let invert=true, picking=false;
+
+// state
+const S={
+  baseR:255, baseG:170, baseB:90,   // sampled film base (orange)
+  mask:1.0,
+  gr:1, gg:1, gb:1,
+  exp:0, con:0.20, temp:0, sat:1.05, blk:4
+};
+
+/* ---------- camera ---------- */
+async function startCam(){
+  if(stream) stream.getTracks().forEach(t=>t.stop());
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({
+      video:{facingMode:facing, width:{ideal:1920}, height:{ideal:1080}},
+      audio:false
+    });
+    vid.srcObject=stream;
+    await vid.play();
+    document.getElementById('start').style.display='none';
+    running=true; frozen=false;
+    loop();
+  }catch(e){
+    alert('カメラを起動できませんでした。ブラウザのカメラ権限を許可してください。\n'+e.message);
+  }
+}
+
+/* ---------- main loop ---------- */
+function loop(){
+  if(!running){return;}
+  if(!frozen && vid.videoWidth){
+    const w=vid.videoWidth, h=vid.videoHeight;
+    if(cap.width!==w){cap.width=w;cap.height=h;view.width=w;view.height=h;}
+    cctx.drawImage(vid,0,0,w,h);
+    process();
+  }
+  requestAnimationFrame(loop);
+}
+
+function process(){
+  const w=cap.width,h=cap.height;
+  const img=cctx.getImageData(0,0,w,h);
+  const d=img.data;
+
+  // precompute base normalization (so orange mask divides out)
+  const nbR=255/Math.max(1,S.baseR);
+  const nbG=255/Math.max(1,S.baseG);
+  const nbB=255/Math.max(1,S.baseB);
+  // blend normalization by mask amount
+  const mR=1+(nbR-1)*S.mask;
+  const mG=1+(nbG-1)*S.mask;
+  const mB=1+(nbB-1)*S.mask;
+
+  const exp=Math.pow(2,S.exp/100);   // exposure mult
+  const con=S.con;                    // contrast
+  const tempR=1+S.temp/200, tempB=1-S.temp/200;
+  const sat=S.sat, blk=S.blk;
+
+  for(let i=0;i<d.length;i+=4){
+    let r=d[i], g=d[i+1], b=d[i+2];
+
+    if(invert){
+      // normalize against film base, then invert
+      r=r*mR*S.gr; g=g*mG*S.gg; b=b*mB*S.gb;
+      r=255-r; g=255-g; b=255-b;
+    }
+
+    // exposure + white balance
+    r*=exp*tempR; g*=exp; b*=exp*tempB;
+
+    // contrast around mid
+    r=(r-128)*(1+con)+128;
+    g=(g-128)*(1+con)+128;
+    b=(b-128)*(1+con)+128;
+
+    // saturation
+    const lum=0.299*r+0.587*g+0.114*b;
+    r=lum+(r-lum)*sat; g=lum+(g-lum)*sat; b=lum+(b-lum)*sat;
+
+    // black level lift cut
+    r=(r-blk)*255/(255-blk);
+    g=(g-blk)*255/(255-blk);
+    b=(b-blk)*255/(255-blk);
+
+    d[i]=r<0?0:r>255?255:r;
+    d[i+1]=g<0?0:g>255?255:g;
+    d[i+2]=b<0?0:b>255?255:b;
+  }
+  ctx.putImageData(img,0,0);
+}
+
+/* ---------- eyedropper ---------- */
+const pick=document.getElementById('pick');
+const reticle=document.getElementById('reticle');
+
+function setPicking(on){
+  picking=on;
+  pick.classList.toggle('on',on);
+  document.getElementById('hint').classList.toggle('on',on);
+  document.getElementById('pickbtn').classList.toggle('on',on);
+}
+
+function sampleAt(clientX,clientY){
+  const r=view.getBoundingClientRect();
+  const x=Math.round((clientX-r.left)/r.width*cap.width);
+  const y=Math.round((clientY-r.top)/r.height*cap.height);
+  // average a small patch from the RAW frame (cap), not processed view
+  let R=0,G=0,B=0,n=0,rad=8;
+  const px=cctx.getImageData(Math.max(0,x-rad),Math.max(0,y-rad),rad*2,rad*2).data;
+  for(let i=0;i<px.length;i+=4){R+=px[i];G+=px[i+1];B+=px[i+2];n++;}
+  S.baseR=R/n; S.baseG=G/n; S.baseB=B/n;
+  document.getElementById('base').style.background=
+    `rgb(${S.baseR|0},${S.baseG|0},${S.baseB|0})`;
+}
+
+pick.addEventListener('pointerdown',e=>{
+  reticle.style.display='block';
+  reticle.style.left=e.clientX-pick.getBoundingClientRect().left+'px';
+  reticle.style.top=e.clientY-pick.getBoundingClientRect().top+'px';
+});
+pick.addEventListener('pointermove',e=>{
+  if(reticle.style.display==='block'){
+    reticle.style.left=e.clientX-pick.getBoundingClientRect().left+'px';
+    reticle.style.top=e.clientY-pick.getBoundingClientRect().top+'px';
+  }
+});
+pick.addEventListener('pointerup',e=>{
+  sampleAt(e.clientX,e.clientY);
+  reticle.style.display='none';
+  setPicking(false);
+});
+
+/* auto base: scan brightest-orange region of frame */
+function autoBase(){
+  const w=cap.width,h=cap.height;
+  const px=cctx.getImageData(0,0,w,h).data;
+  let R=0,G=0,B=0,n=0;
+  // sample border region (likely film base / rebate)
+  for(let y=0;y<h;y+=6){
+    for(let x=0;x<w;x+=6){
+      const edge = x<w*0.08||x>w*0.92||y<h*0.08||y>h*0.92;
+      if(!edge) continue;
+      const i=(y*w+x)*4;
+      // prefer warm/bright pixels
+      if(px[i]>px[i+2]){ R+=px[i];G+=px[i+1];B+=px[i+2];n++; }
+    }
+  }
+  if(n>0){S.baseR=R/n;S.baseG=G/n;S.baseB=B/n;}
+  else {S.baseR=255;S.baseG=170;S.baseB=90;}
+  document.getElementById('base').style.background=
+    `rgb(${S.baseR|0},${S.baseG|0},${S.baseB|0})`;
+}
+
+/* ---------- UI wiring ---------- */
+function bind(id,key,fmt,scale){
+  const el=document.getElementById(id), out=document.getElementById(id+'_v');
+  el.addEventListener('input',()=>{
+    let v=+el.value;
+    S[key]=scale?scale(v):v;
+    out.textContent=fmt?fmt(v):v;
+  });
+}
+bind('mask','mask',v=>v,v=>v/100);
+bind('gr','gr',v=>(v/100).toFixed(2),v=>v/100);
+bind('gg','gg',v=>(v/100).toFixed(2),v=>v/100);
+bind('gb','gb',v=>(v/100).toFixed(2),v=>v/100);
+bind('exp','exp',v=>v,v=>v);
+bind('con','con',v=>v,v=>v/100);
+bind('temp','temp',v=>v,v=>v);
+bind('sat','sat',v=>(v/100).toFixed(2),v=>v/100);
+bind('blk','blk',v=>v,v=>v);
+
+// tabs
+document.querySelectorAll('#tabs button').forEach(b=>{
+  b.addEventListener('click',()=>{
+    document.querySelectorAll('#tabs button').forEach(x=>x.classList.remove('act'));
+    document.querySelectorAll('.grp').forEach(x=>x.classList.remove('on'));
+    b.classList.add('act');
+    document.getElementById(b.dataset.g).classList.add('on');
+  });
+});
+
+document.getElementById('go').addEventListener('click',startCam);
+document.getElementById('pickbtn').addEventListener('click',()=>setPicking(!picking));
+document.getElementById('autobtn').addEventListener('click',autoBase);
+
+document.getElementById('flip').addEventListener('click',()=>{
+  facing=facing==='environment'?'user':'environment'; startCam();
+});
+
+const invtog=document.getElementById('invtog');
+invtog.addEventListener('click',()=>{
+  invert=!invert;
+  invtog.textContent='反転 '+(invert?'ON':'OFF');
+  invtog.classList.toggle('on',invert);
+  document.getElementById('mode').textContent=invert?'POSI':'NEGA';
+});
+invtog.classList.add('on');
+
+const freeze=document.getElementById('freeze');
+freeze.addEventListener('click',()=>{
+  frozen=!frozen;
+  freeze.textContent=frozen?'再開':'フリーズ';
+  freeze.classList.toggle('on',frozen);
+  document.getElementById('dot').style.background=frozen?'#888':'var(--amber)';
+});
+
+document.getElementById('save').addEventListener('click',()=>{
+  const a=document.createElement('a');
+  a.download='posi_'+Date.now()+'.png';
+  a.href=view.toDataURL('image/png');
+  a.click();
+});
+
+document.getElementById('reset').addEventListener('click',()=>{
+  const def={exp:0,con:20,temp:0,sat:105,blk:4};
+  for(const k in def){
+    const el=document.getElementById(k);
+    el.value=def[k]; el.dispatchEvent(new Event('input'));
+  }
+});
+</script>
+</body>
+</html>
