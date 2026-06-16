@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>C-41 Negative Viewer</title>
+    <style>
+        body {
+            margin: 0;
+            background-color: #111;
+            color: #fff;
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+        }
+        #video-container {
+            flex: 1;
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: #000;
+            overflow: hidden;
+        }
+        canvas {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+        }
+        video {
+            display: none; /* 元のカメラ映像は隠す */
+        }
+        .controls {
+            width: 100%;
+            padding: 15px;
+            background: #222;
+            box-sizing: border-box;
+            padding-bottom: 30px; /* スマホの下部スワイプ領域を確保 */
+        }
+        .slider-group {
+            display: flex;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+        .slider-group label {
+            width: 60px;
+            font-size: 14px;
+        }
+        input[type="range"] {
+            flex: 1;
+            margin: 0 10px;
+        }
+        .btn-start {
+            width: 100%;
+            padding: 12px;
+            background: #ff5722;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            font-size: 16px;
+            font-weight: bold;
+            margin-bottom: 10px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="video-container">
+        <video id="video" autoplay playsinline></video>
+        <canvas id="canvas"></canvas>
+    </div>
+
+    <div class="controls">
+        <button class="btn-start" id="start-btn">カメラを起動する</button>
+        
+        <div class="slider-group">
+            <label>赤 (R)</label>
+            <input type="range" id="r-adj" min="0.5" max="2.5" step="0.05" value="1.5">
+        </div>
+        <div class="slider-group">
+            <label>緑 (G)</label>
+            <input type="range" id="g-adj" min="0.5" max="2.5" step="0.05" value="1.0">
+        </div>
+        <div class="slider-group">
+            <label>青 (B)</label>
+            <input type="range" id="b-adj" min="0.5" max="2.5" step="0.05" value="0.8">
+        </div>
+        <div class="slider-group">
+            <label>明るさ</label>
+            <input type="range" id="bright" min="-100" max="100" step="1" value="20">
+        </div>
+    </div>
+
+    <script>
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const startBtn = document.getElementById('start-btn');
+
+        // スライダー要素の取得
+        const rAdjInput = document.getElementById('r-adj');
+        const gAdjInput = document.getElementById('g-adj');
+        const bAdjInput = document.getElementById('b-adj');
+        const brightInput = document.getElementById('bright');
+
+        let isStreaming = false;
+
+        // カメラの起動
+        startBtn.addEventListener('click', async () => {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: "environment" }, // スマホの背面カメラを指定
+                    audio: false
+                });
+                video.srcObject = stream;
+                startBtn.style.display = 'none';
+            } catch (err) {
+                alert("カメラの起動に失敗しました: " + err);
+            }
+        });
+
+        // ビデオ再生開始時にキャンバスサイズを設定し、処理ループを開始
+        video.addEventListener('play', () => {
+            isStreaming = true;
+            // 処理を軽くするために解像度を少し落とす（スマホの負荷軽減）
+            canvas.width = video.videoWidth / 1.5;
+            canvas.height = video.videoHeight / 1.5;
+            requestAnimationFrame(processFrame);
+        });
+
+        // リアルタイム画像処理
+        function processFrame() {
+            if (!isStreaming) return;
+
+            // ビデオフレームをキャンバスに描画
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            
+            // ピクセルデータを取得
+            let frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            let data = frame.data;
+
+            // スライダーの値を取得
+            let rAdj = parseFloat(rAdjInput.value);
+            let gAdj = parseFloat(gAdjInput.value);
+            let bAdj = parseFloat(bAdjInput.value);
+            let bright = parseInt(brightInput.value);
+
+            // ピクセルごとに反転・色補正処理
+            for (let i = 0; i < data.length; i += 4) {
+                // 1. まず階調を反転 (255から引く)
+                let r = 255 - data[i];
+                let g = 255 - data[i + 1];
+                let b = 255 - data[i + 2];
+
+                // 2. オレンジマスクの補正と明るさ調整
+                // カラーネガは反転すると全体が青緑っぽくなるため、赤(R)を強め、青(B)を弱める等の調整が必要
+                data[i]     = Math.min(255, Math.max(0, r * rAdj + bright));
+                data[i + 1] = Math.min(255, Math.max(0, g * gAdj + bright));
+                data[i + 2] = Math.min(255, Math.max(0, b * bAdj + bright));
+                // data[i + 3] はアルファ値(透明度)なのでそのまま
+            }
+
+            // 処理したピクセルデータをキャンバスに戻す
+            ctx.putImageData(frame, 0, 0);
+
+            // 次のフレームを要求
+            requestAnimationFrame(processFrame);
+        }
+    </script>
+</body>
+</html>
